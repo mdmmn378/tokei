@@ -5,6 +5,7 @@ mod cli;
 mod cli_utils;
 mod consts;
 mod input;
+mod contributor_stats;
 
 use std::{error::Error, io, process};
 
@@ -26,6 +27,41 @@ fn main() -> Result<(), Box<dyn Error>> {
     if cli.print_languages {
         Cli::print_supported_languages()?;
         process::exit(0);
+    }
+
+    if let Some(stats_mode) = cli.stats_mode {
+        let config = Config::from_config_files();
+        let stats_config = Config {
+            hidden: if cli.stats_hidden() {
+                Some(true)
+            } else {
+                config.hidden
+            },
+            ..config
+        };
+
+        let input = cli.input();
+        for path in &input {
+            if ::std::fs::metadata(path).is_err() {
+                eprintln!("Error: '{}' not found.", path);
+                process::exit(1);
+            }
+        }
+
+        let ignored = cli.stats_ignored_directories();
+        let by_language = matches!(stats_mode, crate::cli::StatsMode::ByLanguage);
+        
+        match contributor_stats::get_contributor_stats(&input, &ignored, &stats_config, by_language) {
+            Ok(contributors) => {
+                contributor_stats::print_contributor_stats(&contributors, by_language)?;
+            }
+            Err(e) => {
+                eprintln!("Error: Failed to get contributor statistics: {}", e);
+                eprintln!("Note: This feature requires a git repository.");
+                process::exit(1);
+            }
+        }
+        return Ok(());
     }
     let config = cli.override_config(Config::from_config_files());
     let mut languages = Languages::new();

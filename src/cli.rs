@@ -52,6 +52,13 @@ pub struct Cli {
     pub types: Option<Vec<LanguageType>>,
     pub compact: bool,
     pub number_format: num_format::CustomFormat,
+    pub stats_mode: Option<StatsMode>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StatsMode {
+    Contributors,
+    ByLanguage,
 }
 
 impl Cli {
@@ -64,6 +71,34 @@ impl Cli {
                 "\n",
                 "Support this project on GitHub Sponsors: https://github.com/sponsors/XAMPPRocky"
             ))
+            .subcommand(
+                clap::Command::new("stats")
+                    .about("Show contributor statistics")
+                    .arg(
+                        Arg::new("by")
+                            .long("by")
+                            .value_parser(["lang"])
+                            .help("Group statistics by language per user"),
+                    )
+                    .arg(
+                        Arg::new("input")
+                            .num_args(1..)
+                            .help("The path(s) to the file or directory to be analyzed. (default current directory)"),
+                    )
+                    .arg(
+                        Arg::new("exclude")
+                            .long("exclude")
+                            .short('e')
+                            .action(ArgAction::Append)
+                            .help("Ignore all files & directories matching the pattern."),
+                    )
+                    .arg(
+                        Arg::new("hidden")
+                            .long("hidden")
+                            .action(ArgAction::SetTrue)
+                            .help("Count hidden files."),
+                    ),
+            )
             .arg(
                 Arg::new("columns")
                     .long("columns")
@@ -295,6 +330,16 @@ impl Cli {
 
         crate::cli_utils::setup_logger(verbose);
 
+        let stats_mode = if let Some(stats_matches) = matches.subcommand_matches("stats") {
+            if stats_matches.contains_id("by") {
+                Some(StatsMode::ByLanguage)
+            } else {
+                Some(StatsMode::Contributors)
+            }
+        } else {
+            None
+        };
+
         let cli = Cli {
             matches,
             columns,
@@ -312,6 +357,7 @@ impl Cli {
             types,
             compact,
             number_format,
+            stats_mode,
         };
 
         debug!("CLI Config: {:#?}", cli);
@@ -332,9 +378,36 @@ impl Cli {
     }
 
     pub fn input(&self) -> Vec<&str> {
-        match self.matches.get_many::<String>("input") {
-            Some(vs) => vs.map(|x| x.as_str()).collect(),
-            None => vec!["."],
+        if let Some(stats_matches) = self.matches.subcommand_matches("stats") {
+            match stats_matches.get_many::<String>("input") {
+                Some(vs) => vs.map(|x| x.as_str()).collect(),
+                None => vec!["."],
+            }
+        } else {
+            match self.matches.get_many::<String>("input") {
+                Some(vs) => vs.map(|x| x.as_str()).collect(),
+                None => vec!["."],
+            }
+        }
+    }
+
+    pub fn stats_ignored_directories(&self) -> Vec<&str> {
+        if let Some(stats_matches) = self.matches.subcommand_matches("stats") {
+            let mut ignored_directories: Vec<&str> = Vec::new();
+            if let Some(user_ignored) = stats_matches.get_many::<String>("exclude") {
+                ignored_directories.extend(user_ignored.map(|x| x.as_str()));
+            }
+            ignored_directories
+        } else {
+            vec![]
+        }
+    }
+
+    pub fn stats_hidden(&self) -> bool {
+        if let Some(stats_matches) = self.matches.subcommand_matches("stats") {
+            stats_matches.get_flag("hidden")
+        } else {
+            false
         }
     }
 
